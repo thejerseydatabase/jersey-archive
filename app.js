@@ -347,7 +347,11 @@
   ];
   var SPORT_TYPE_ORDERS = {
     football: [['home','primary'], ['away'], ['third'], ['fourth'], ['alternate'], ['gk','goalkeeper']],
-    'rugby-league': [['home','primary'], ['away'], ['indigenous','first nations'], ['alternate'], ['heritage']],
+    // "Dark"/"Light" are a newer club-branding convention (Wests Tigers,
+    // PNG Chiefs) standing in for home/away - treated as synonyms here
+    // so they sort into the same slots rather than falling through to
+    // the unrecognised-type bucket.
+    'rugby-league': [['home','primary','dark'], ['away','light'], ['indigenous','first nations'], ['alternate'], ['heritage']],
     'rugby-union': [['home','primary'], ['away','alternate']],
     afl: [['home','primary'], ['away'], ['clash']],
     'american-football': [['home','primary'], ['away','road'], ['throwback','heritage'], ['alternate']],
