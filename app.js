@@ -341,24 +341,26 @@
   // only added as an "away" synonym on those specific lists (and the
   // generic fallback, which is what classic-era NBA/NBL/WNBL and non-NHL
   // ice hockey fall back to).
+  // "Dark"/"Light" are a newer club-branding convention (rugby league's
+  // Wests Tigers, PNG Chiefs so far) standing in for home/away -
+  // treated as synonyms on every home/away pair below (not just rugby
+  // league's) since other sports' clubs could just as easily start
+  // using the same naming, and there's nothing rugby-league-specific
+  // about what the words mean.
   var GENERIC_TYPE_ORDER = [
-    ['home','primary'], ['away','road'], ['third'], ['alternate'],
+    ['home','primary','dark'], ['away','road','light'], ['third'], ['alternate'],
     ['indigenous','first nations'], ['heritage']
   ];
   var SPORT_TYPE_ORDERS = {
-    football: [['home','primary'], ['away'], ['third'], ['fourth'], ['alternate'], ['gk','goalkeeper']],
-    // "Dark"/"Light" are a newer club-branding convention (Wests Tigers,
-    // PNG Chiefs) standing in for home/away - treated as synonyms here
-    // so they sort into the same slots rather than falling through to
-    // the unrecognised-type bucket.
+    football: [['home','primary','dark'], ['away','light'], ['third'], ['fourth'], ['alternate'], ['gk','goalkeeper']],
     'rugby-league': [['home','primary','dark'], ['away','light'], ['indigenous','first nations'], ['alternate'], ['heritage']],
-    'rugby-union': [['home','primary'], ['away','alternate']],
-    afl: [['home','primary'], ['away'], ['clash']],
-    'american-football': [['home','primary'], ['away','road'], ['throwback','heritage'], ['alternate']],
-    baseball: [['home','primary'], ['away','road'], ['third'], ['fourth'], ['alternate'], ['city connect']]
+    'rugby-union': [['home','primary','dark'], ['away','alternate','light']],
+    afl: [['home','primary','dark'], ['away','light'], ['clash']],
+    'american-football': [['home','primary','dark'], ['away','road','light'], ['throwback','heritage'], ['alternate']],
+    baseball: [['home','primary','dark'], ['away','road','light'], ['third'], ['fourth'], ['alternate'], ['city connect']]
   };
   var NBA_MODERN_TYPE_ORDER = [['association'], ['icon'], ['statement'], ['classic'], ['city']];
-  var NHL_TYPE_ORDER = [['home','primary'], ['away','road'], ['third'], ['alternate'], ['heritage classic'], ['reverse retro']];
+  var NHL_TYPE_ORDER = [['home','primary','dark'], ['away','road','light'], ['third'], ['alternate'], ['heritage classic'], ['reverse retro']];
   function typeOrderGroupsFor(sportSlug, compSlug, seasonLabel){
     if(sportSlug === 'basketball' && compSlug === 'nba' && seasonSortKey(seasonLabel) >= 2017) return NBA_MODERN_TYPE_ORDER;
     if(compSlug === 'nhl') return NHL_TYPE_ORDER;
