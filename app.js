@@ -2418,6 +2418,10 @@
           renderJerseyReassignControl('jersey-reassign', j.id) +
           '<label class="rate-label" style="margin-top:14px;">Also used in <small>one extra competition this same jersey was also worn in, e.g. a World Cup</small></label>' +
           '<select id="jersey-extra-comp"><option value="">Loading&hellip;</option></select>' +
+          '<div id="jersey-extra-comp-new-row" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;" hidden>' +
+            '<input type="text" id="jersey-extra-comp-new" placeholder="New competition name (e.g. Trial Match)" style="flex:1;min-width:160px;">' +
+            '<button type="button" class="btn btn-secondary" id="jersey-extra-comp-new-btn">Add</button>' +
+          '</div>' +
           '<p class="field-hint" id="jersey-extra-comp-msg" hidden></p>' +
           '<label class="rate-label" style="margin-top:14px;">Additional credit <small>for a contribution that doesn&rsquo;t fit the uploader field, e.g. a photo you merged in yourself</small></label>' +
           creditListHtml +
@@ -2441,22 +2445,40 @@
   async function wireJerseyExtraCompsControl(jerseyId, sportSlug){
     var select = document.getElementById('jersey-extra-comp');
     if(!select) return;
+    var newRow = document.getElementById('jersey-extra-comp-new-row');
+    var newInput = document.getElementById('jersey-extra-comp-new');
+    var newBtn = document.getElementById('jersey-extra-comp-new-btn');
+    var msg = document.getElementById('jersey-extra-comp-msg');
     var jRes = await supabaseClient.from('jerseys').select('competition_slug, teams(competition_slug)').eq('id', jerseyId).single();
     var primaryCompSlug = jRes.data ? (jRes.data.competition_slug || (jRes.data.teams && jRes.data.teams.competition_slug)) : null;
-    var compsRes = await supabaseClient.from('competitions').select('*').eq('sport_slug', sportSlug).order('name');
-    var comps = (compsRes.error ? [] : compsRes.data || []).filter(function(c){ return c.slug !== primaryCompSlug; });
-    var tagRes = await supabaseClient.from('jersey_competitions').select('competition_slug').eq('jersey_id', jerseyId);
-    var current = (tagRes.data && tagRes.data[0]) ? tagRes.data[0].competition_slug : '';
 
-    select.innerHTML = '<option value="">&mdash; None &mdash;</option>' +
-      comps.map(function(c){ return '<option value="'+esc(c.slug)+'"'+(c.slug===current?' selected':'')+'>'+esc(c.name)+'</option>'; }).join('');
-    var msg = document.getElementById('jersey-extra-comp-msg');
+    // Re-run after creating a new competition too, so it shows up in the
+    // list and gets selected, same as every other refresh here.
+    async function populate(selectSlug){
+      var compsRes = await supabaseClient.from('competitions').select('*').eq('sport_slug', sportSlug).order('name');
+      var comps = (compsRes.error ? [] : compsRes.data || []).filter(function(c){ return c.slug !== primaryCompSlug; });
+      var tagRes = await supabaseClient.from('jersey_competitions').select('competition_slug').eq('jersey_id', jerseyId);
+      var current = selectSlug !== undefined ? selectSlug : ((tagRes.data && tagRes.data[0]) ? tagRes.data[0].competition_slug : '');
+      select.innerHTML = '<option value="">&mdash; None &mdash;</option>' +
+        comps.map(function(c){ return '<option value="'+esc(c.slug)+'"'+(c.slug===current?' selected':'')+'>'+esc(c.name)+'</option>'; }).join('') +
+        '<option value="__new__">+ Create new competition&hellip;</option>';
+    }
+    await populate();
+
     // Saves immediately on change - no separate confirm button, unlike
     // the other admin controls in this same panel (Move/Reassign/Add
     // credit all need a click) - that inconsistency is exactly what
     // made this look broken/unconfirmed, so a visible "Saved." message
-    // stands in for the missing button's feedback.
+    // stands in for the missing button's feedback. "+ Create new…" is
+    // the one exception - it needs a name typed in first, so it reveals
+    // the new-name row instead of saving immediately.
     select.addEventListener('change', async function(){
+      if(select.value === '__new__'){
+        newRow.hidden = false;
+        newInput.focus();
+        return;
+      }
+      newRow.hidden = true;
       select.disabled = true;
       if(msg){ msg.hidden = true; }
       var del = await supabaseClient.from('jersey_competitions').delete().eq('jersey_id', jerseyId);
@@ -2475,6 +2497,30 @@
       }
       select.disabled = false;
       if(msg){ msg.hidden = false; msg.className = 'field-hint'; msg.textContent = select.value ? 'Saved.' : 'Removed.'; }
+    });
+
+    newBtn.addEventListener('click', async function(){
+      var name = newInput.value.trim();
+      if(!name){
+        if(msg){ msg.hidden = false; msg.className = 'field-error'; msg.textContent = 'New competition name can\'t be blank.'; }
+        return;
+      }
+      newBtn.disabled = true;
+      if(msg){ msg.hidden = true; }
+      try {
+        var newComp = await ensureCompetition(sportSlug, name, {tier:'top', tagOnly:true});
+        var del = await supabaseClient.from('jersey_competitions').delete().eq('jersey_id', jerseyId);
+        if(del.error) throw del.error;
+        var ins = await supabaseClient.from('jersey_competitions').insert({jersey_id: jerseyId, competition_slug: newComp.slug});
+        if(ins.error) throw ins.error;
+        await populate(newComp.slug);
+        newRow.hidden = true;
+        newInput.value = '';
+        if(msg){ msg.hidden = false; msg.className = 'field-hint'; msg.textContent = 'Saved.'; }
+      } catch(e){
+        if(msg){ msg.hidden = false; msg.className = 'field-error'; msg.textContent = 'Error: ' + (e.message || e); }
+      }
+      newBtn.disabled = false;
     });
   }
 
@@ -3257,7 +3303,14 @@
       '<div id="upload-result"></div>';
   }
 
-  async function ensureCompetition(sportSlug, name){
+  // opts.tier/opts.tagOnly let a caller creating a competition through
+  // the "also used in" escape hatch (a one-off tournament tagged onto a
+  // jersey whose real home is elsewhere - see tag_only's own definition
+  // in schema.sql) default it to tier 'top'/tag_only true, same as every
+  // existing tag-only competition, instead of the plain 'more'/false a
+  // brand new PRIMARY competition gets.
+  async function ensureCompetition(sportSlug, name, opts){
+    opts = opts || {};
     // Matched by (sport, name), not slug — several sports now legitimately
     // have a competition simply named "International" (rugby league,
     // football, basketball...), and competitions.slug is a bare primary
@@ -3276,7 +3329,10 @@
     var collision = await supabaseClient.from('competitions').select('slug').eq('slug', slug).maybeSingle();
     if(collision.error) throw collision.error;
     if(collision.data) slug = baseSlug + '-' + sportSlug;
-    var ins = await supabaseClient.from('competitions').insert({slug:slug, sport_slug:sportSlug, name:name, tier:'more'}).select().single();
+    var ins = await supabaseClient.from('competitions').insert({
+      slug:slug, sport_slug:sportSlug, name:name,
+      tier: opts.tier || 'more', tag_only: !!opts.tagOnly
+    }).select().single();
     if(ins.error) throw ins.error;
     return ins.data;
   }
@@ -3561,7 +3617,9 @@
       '<label class="rate-label" style="margin-top:10px;">Also used in</label>' +
       '<select id="'+prefix+'-extra-comp" style="width:100%;"><option value="">&mdash; None &mdash;</option>' +
         sameSportComps.map(function(c){ return '<option value="'+esc(c.slug)+'"'+(currentExtra && currentExtra.slug===c.slug?' selected':'')+'>'+esc(c.name)+'</option>'; }).join('') +
+        '<option value="__new__">+ Create new competition&hellip;</option>' +
       '</select>' +
+      '<input type="text" class="comp-move-new-input" id="'+prefix+'-extra-comp-new" placeholder="New competition name (e.g. Trial Match)" style="margin-top:8px;width:100%;" hidden>' +
       '<button class="btn btn-secondary" id="'+prefix+'-save-btn" type="button">Save changes</button>' +
       '<p class="field-hint" id="'+prefix+'-msg" hidden></p>';
   }
@@ -3571,8 +3629,14 @@
     var compNewPanel = document.getElementById(prefix+'-comp-new');
     var teamSel = document.getElementById(prefix+'-team-select');
     var teamNewPanel = document.getElementById(prefix+'-team-new');
+    var extraCompSel = document.getElementById(prefix+'-extra-comp');
+    var extraCompNew = document.getElementById(prefix+'-extra-comp-new');
     var btn = document.getElementById(prefix+'-save-btn');
     if(!sportSel) return;
+
+    extraCompSel.addEventListener('change', function(){
+      extraCompNew.hidden = extraCompSel.value !== '__new__';
+    });
 
     var sportsRes = await supabaseClient.from('sports').select('*').order('sort_order');
     var sports = sportsRes.data || [];
@@ -3671,9 +3735,26 @@
       }
       var extraCompEl = document.getElementById(prefix+'-extra-comp');
       if(extraCompEl){
+        var extraCompSlug = extraCompEl.value;
+        if(extraCompSlug === '__new__'){
+          var newExtraCompName = extraCompNew.value.trim();
+          if(!newExtraCompName){
+            btn.disabled = false; btn.textContent = 'Save changes';
+            msg.hidden = false; msg.className = 'field-error'; msg.textContent = 'New competition name can\'t be blank.';
+            return;
+          }
+          try {
+            var newExtraComp = await ensureCompetition(sportSel.value, newExtraCompName, {tier:'top', tagOnly:true});
+            extraCompSlug = newExtraComp.slug;
+          } catch(e){
+            btn.disabled = false; btn.textContent = 'Save changes';
+            msg.hidden = false; msg.className = 'field-error'; msg.textContent = 'Error: ' + (e.message || e);
+            return;
+          }
+        }
         var del = await supabaseClient.from('jersey_competitions').delete().eq('jersey_id', jerseyId);
-        if(!del.error && extraCompEl.value){
-          var ins = await supabaseClient.from('jersey_competitions').insert({jersey_id: jerseyId, competition_slug: extraCompEl.value});
+        if(!del.error && extraCompSlug && extraCompSlug !== '__new__'){
+          var ins = await supabaseClient.from('jersey_competitions').insert({jersey_id: jerseyId, competition_slug: extraCompSlug});
           if(ins.error){
             btn.disabled = false; btn.textContent = 'Save changes';
             msg.hidden = false; msg.className = 'field-error'; msg.textContent = 'Error: ' + ins.error.message;
