@@ -6664,19 +6664,21 @@
       var clearBtn = wrap.querySelector('.combo-clear');
       var MIN_SPORT_CHARS = 2;
       var activeIdx = -1;
-      var sportTeamsSlug = null, sportTeamsPromise = null;
 
-      function loadSportTeams(){
-        var sportSlug = sportSel.value;
-        if(sportTeamsSlug !== sportSlug){
-          sportTeamsSlug = sportSlug;
-          sportTeamsPromise = supabaseClient.from('teams')
-            .select('name, competition_slug, competitions!inner(name, sport_slug)')
-            .eq('competitions.sport_slug', sportSlug).order('name')
-            .then(function(r){ return r.data || []; })
-            .catch(function(){ sportTeamsSlug = null; return []; });
-        }
-        return sportTeamsPromise;
+      // Searched server-side per query rather than fetched once and
+      // cached - a sport can have thousands of teams now, and an
+      // unbounded select() silently truncates at Supabase's 1000-row
+      // default, which was dropping anything alphabetically past that
+      // cutoff (e.g. football teams starting with "S" onward) from the
+      // picker even though they existed and matched.
+      function searchSportTeams(q){
+        return supabaseClient.from('teams')
+          .select('name, competition_slug, competitions!inner(name, sport_slug)')
+          .eq('competitions.sport_slug', sportSel.value)
+          .ilike('name', '%'+q+'%')
+          .order('name').limit(10)
+          .then(function(r){ return r.data || []; })
+          .catch(function(){ return []; });
       }
       function inCompOptions(){
         return [].slice.call(teamSelect.options).filter(function(o){ return o.value && o.value !== '__new__'; })
@@ -6710,14 +6712,13 @@
             .forEach(function(o){ rows.push({name: o.name, comp: compSelect.value, html: esc(o.label)}); });
         } else if(q.length >= MIN_SPORT_CHARS){
           // No competition picked yet - search every team in the sport instead.
-          var teams = await loadSportTeams();
+          var likeTerm = raw.trim().replace(/[%_\\]/g, '\\$&');
+          var teams = await searchSportTeams(likeTerm);
           if(!showAll && normalizeText(teamInput.value) !== q) return; // query moved on while that fetch was in flight
-          teams.filter(function(t){ return normalizeText(t.name).indexOf(q) > -1; })
-            .forEach(function(t){
-              var compName = t.competitions.name;
-              rows.push({name: t.name, comp: compName, html: esc(t.name)+' <span class="meta">&middot; '+esc(compName)+'</span>'});
-            });
-          rows = rows.slice(0, 10);
+          teams.forEach(function(t){
+            var compName = t.competitions.name;
+            rows.push({name: t.name, comp: compName, html: esc(t.name)+' <span class="meta">&middot; '+esc(compName)+'</span>'});
+          });
         } else if(!showAll && normalizeText(teamInput.value) !== q) return;
 
         activeIdx = -1;
