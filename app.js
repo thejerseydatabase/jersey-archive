@@ -1208,7 +1208,7 @@
       var more = comps.filter(function(c){ return c.tier !== 'top'; });
       var isExpanded = !!expandedSportComps[sportSlug];
       compsHtml = '<div class="comp-grid">'+top.map(compCard).join('')+'</div>' +
-        (more.length ? '<button class="chip more-toggle" id="more-comps-btn" type="button">'+(isExpanded ? 'Show fewer ↑' : 'More competitions ↓')+'</button>' +
+        (more.length ? '<button class="chip more-toggle" id="more-comps-btn" type="button">'+(isExpanded ? 'Show fewer ↑' : 'All competitions ↓')+'</button>' +
           '<div id="more-comps"'+(isExpanded ? '' : ' hidden')+' style="margin-top:12px;">'+moreCompsByRegion(more)+'</div>' : '');
     }
 
@@ -4805,7 +4805,7 @@
       moreBtn.addEventListener('click', function(){
         var panel = document.getElementById('more-comps');
         panel.hidden = !panel.hidden;
-        moreBtn.textContent = panel.hidden ? 'More competitions ↓' : 'Show fewer ↑';
+        moreBtn.textContent = panel.hidden ? 'All competitions ↓' : 'Show fewer ↑';
         var parts = location.pathname.replace(/^\/+/, '').split('/').filter(Boolean).map(decodeURIComponent);
         if(parts[0]==='sport' && parts[1]){
           if(panel.hidden) delete expandedSportComps[parts[1]];
